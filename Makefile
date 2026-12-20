@@ -19,7 +19,7 @@ CDIR        := linux
 CXXFLAGS    := --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables \
                -std=c++17 -O2 -Wall -Wextra -Wpedantic -c \
                -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include \
-               -isystem $(TOOLCHAIN)/include/c++/v1 -Isrc
+               -isystem $(TOOLCHAIN)/include/c++/v1 -isystem $(SDL_INCLUDE_DIR) -Isrc
 
 LDFLAGS     := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x \
                --eh-frame-hdr -L$(TOOLCHAIN)/lib $(LIBS) \
