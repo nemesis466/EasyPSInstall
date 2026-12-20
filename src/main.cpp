@@ -1,5 +1,6 @@
 #include <time.h>
 #include <SDL.h>
+#include <orbis/libkernel.h>
 #include <orbis/UserService.h>
 #include <orbis/Pad.h>
 #include "core/scanner.h"
@@ -14,14 +15,13 @@ namespace {
 constexpr int kScreenWidth = 1920;
 constexpr int kScreenHeight = 1080;
 
-// Native DualShock 4 button masks from Orbis Pad API.
-constexpr unsigned kPadUp       = 0x0010;
-constexpr unsigned kPadDown     = 0x0040;
-constexpr unsigned kPadTriangle = 0x1000;
-constexpr unsigned kPadCircle   = 0x2000;
-constexpr unsigned kPadCross    = 0x4000;
-constexpr unsigned kPadSquare   = 0x8000;
-constexpr unsigned kPadOptions  = 0x0008;
+#define PAD_OPTIONS  0x0008
+#define PAD_UP       0x0010
+#define PAD_DOWN     0x0040
+#define PAD_TRIANGLE 0x1000
+#define PAD_CIRCLE   0x2000
+#define PAD_CROSS    0x4000
+#define PAD_SQUARE   0x8000
 
 struct Color { Uint8 r, g, b, a; };
 
@@ -78,28 +78,13 @@ std::string shortName(const std::string& name, std::size_t maxChars) {
 }
 
 int main(int, char**) {
-    // Initialize the native PS4 user and controller services before SDL.
-    const int userServiceResult = sceUserServiceInitialize(nullptr);
-    if (userServiceResult < 0) {
-        std::fprintf(stderr, "sceUserServiceInitialize failed: %d\n", userServiceResult);
-    }
-
+    // This initialization and polling sequence mirrors the known-working Epsi app.
+    sceUserServiceInitialize(NULL);
     int userId = 0;
-    const int userResult = sceUserServiceGetInitialUser(&userId);
-    if (userResult < 0) {
-        std::fprintf(stderr, "sceUserServiceGetInitialUser failed: %d\n", userResult);
-    }
+    sceUserServiceGetInitialUser(&userId);
 
-    const int padInitResult = scePadInit();
-    if (padInitResult < 0) {
-        std::fprintf(stderr, "scePadInit failed: %d\n", padInitResult);
-    }
-
-    int pad = -1;
-    if (userResult >= 0 && padInitResult >= 0) {
-        pad = scePadOpen(userId, 0, 0, nullptr);
-        if (pad < 0) std::fprintf(stderr, "scePadOpen failed: %d\n", pad);
-    }
+    scePadInit();
+    int pad = scePadOpen(userId, 0, 0, NULL);
 
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) {
         std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
@@ -131,50 +116,43 @@ int main(int, char**) {
     bool running = true;
     bool showInfo = false;
 
-    unsigned previousButtons = 0;
-    int dpadHoldFrames = 0;
+    unsigned prev = 0;
+    int hold = 0;
 
     while (running) {
-        // Read DualShock 4 directly through the PS4 Orbis Pad API.
-        OrbisPadData padData;
-        std::memset(&padData, 0, sizeof(padData));
-        if (pad >= 0) {
-            const int readResult = scePadReadState(pad, &padData);
-            if (readResult < 0) {
-                std::fprintf(stderr, "scePadReadState failed: %d\n", readResult);
-            }
-        }
+        // Keep the Epsi read pattern: zero the same OrbisPadData, then poll once.
+        OrbisPadData d;
+        std::memset(&d, 0, sizeof d);
+        if (pad >= 0) scePadReadState(pad, &d);
+        unsigned now = d.buttons;
+        unsigned pressed = now & ~prev;
+        prev = now;
 
-        const unsigned buttons = padData.buttons;
-        const unsigned pressed = buttons & ~previousButtons;
-        previousButtons = buttons;
-
-        int navigationStep = 0;
-        if (pressed & (kPadUp | kPadDown)) {
-            dpadHoldFrames = 0;
-            navigationStep = (pressed & kPadDown) ? 1 : -1;
-        } else if (buttons & (kPadUp | kPadDown)) {
-            ++dpadHoldFrames;
-            if (dpadHoldFrames > 20 && dpadHoldFrames % 3 == 0)
-                navigationStep = (buttons & kPadDown) ? 1 : -1;
+        int step = 0;
+        if (pressed & (PAD_UP | PAD_DOWN)) {
+            hold = 0;
+            step = (pressed & PAD_DOWN) ? 1 : -1;
+        } else if (now & (PAD_UP | PAD_DOWN)) {
+            if (++hold > 20 && hold % 3 == 0)
+                step = (now & PAD_DOWN) ? 1 : -1;
         } else {
-            dpadHoldFrames = 0;
+            hold = 0;
         }
 
-        if (navigationStep < 0 && selected > 0) --selected;
-        if (navigationStep > 0 && selected + 1 < packages.size()) ++selected;
+        if (step < 0 && selected > 0) --selected;
+        if (step > 0 && selected + 1 < packages.size()) ++selected;
 
-        if (pressed & kPadCross) showInfo = true;
-        if (pressed & kPadCircle) {
+        if (pressed & PAD_CROSS) showInfo = true;
+        if (pressed & PAD_CIRCLE) {
             if (showInfo) showInfo = false;
             else running = false;
         }
-        if (pressed & kPadTriangle) {
+        if (pressed & PAD_TRIANGLE) {
             packages = scanner.scan();
             selected = 0;
         }
-        if (pressed & kPadSquare) showInfo = !showInfo;
-        if (pressed & kPadOptions) {
+        if (pressed & PAD_SQUARE) showInfo = !showInfo;
+        if (pressed & PAD_OPTIONS) {
             packages = scanner.scan();
             selected = 0;
         }
