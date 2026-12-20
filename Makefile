@@ -17,7 +17,7 @@ LD          = ld.lld-18
 CDIR        := linux
 
 CXXFLAGS    := --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables \
-               -std=c++17 -O2 -Wall -Wextra -Wpedantic -c \
+               -std=c++17 -D_POSIX_C_SOURCE=200809L -O2 -Wall -Wextra -Wpedantic -c \
                -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include \
                -isystem $(TOOLCHAIN)/include/c++/v1 -isystem $(SDL_INCLUDE_DIR) -Isrc
 
