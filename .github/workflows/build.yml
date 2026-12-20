@@ -30,7 +30,21 @@ jobs:
       - name: Install host build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang-18 lld-18 make python3 ca-certificates curl libssl3 libicu74
+          sudo apt-get install -y --no-install-recommends clang-18 lld-18 make python3 ca-certificates curl libssl3 libicu74 dpkg-dev
+          # OpenOrbis PkgTool.Core requires the legacy OpenSSL 1.1 ABI.
+          # Obtain the library from Ubuntu's signed focal-security repository,
+          # but extract it privately instead of downgrading system OpenSSL.
+          echo "deb [arch=amd64] http://security.ubuntu.com/ubuntu focal-security main" | sudo tee /etc/apt/sources.list.d/focal-security.list
+          sudo apt-get update
+          mkdir -p "$RUNNER_TEMP/libssl11"
+          cd "$RUNNER_TEMP"
+          apt-get download libssl1.1
+          DEB_FILE="$(find "$RUNNER_TEMP" -maxdepth 1 -name 'libssl1.1_*_amd64.deb' -print -quit)"
+          test -n "$DEB_FILE"
+          dpkg-deb -x "$DEB_FILE" "$RUNNER_TEMP/libssl11"
+          test -s "$RUNNER_TEMP/libssl11/usr/lib/x86_64-linux-gnu/libssl.so.1.1"
+          test -s "$RUNNER_TEMP/libssl11/usr/lib/x86_64-linux-gnu/libcrypto.so.1.1"
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/libssl11/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
           clang-18 --version
           ld.lld-18 --version
 
