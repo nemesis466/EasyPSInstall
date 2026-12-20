@@ -1,5 +1,7 @@
 #include <time.h>
 #include <SDL.h>
+#include <orbis/UserService.h>
+#include <orbis/Pad.h>
 #include "core/scanner.h"
 
 #include <algorithm>
@@ -11,6 +13,15 @@
 namespace {
 constexpr int kScreenWidth = 1920;
 constexpr int kScreenHeight = 1080;
+
+// Native DualShock 4 button masks from Orbis Pad API.
+constexpr unsigned kPadUp       = 0x0010;
+constexpr unsigned kPadDown     = 0x0040;
+constexpr unsigned kPadTriangle = 0x1000;
+constexpr unsigned kPadCircle   = 0x2000;
+constexpr unsigned kPadCross    = 0x4000;
+constexpr unsigned kPadSquare   = 0x8000;
+constexpr unsigned kPadOptions  = 0x0008;
 
 struct Color { Uint8 r, g, b, a; };
 
@@ -67,7 +78,30 @@ std::string shortName(const std::string& name, std::size_t maxChars) {
 }
 
 int main(int, char**) {
-    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER | SDL_INIT_EVENTS) != 0) {
+    // Initialize the native PS4 user and controller services before SDL.
+    const int userServiceResult = sceUserServiceInitialize(nullptr);
+    if (userServiceResult < 0) {
+        std::fprintf(stderr, "sceUserServiceInitialize failed: %d\n", userServiceResult);
+    }
+
+    int userId = 0;
+    const int userResult = sceUserServiceGetInitialUser(&userId);
+    if (userResult < 0) {
+        std::fprintf(stderr, "sceUserServiceGetInitialUser failed: %d\n", userResult);
+    }
+
+    const int padInitResult = scePadInit();
+    if (padInitResult < 0) {
+        std::fprintf(stderr, "scePadInit failed: %d\n", padInitResult);
+    }
+
+    int pad = -1;
+    if (userResult >= 0 && padInitResult >= 0) {
+        pad = scePadOpen(userId, 0, 0, nullptr);
+        if (pad < 0) std::fprintf(stderr, "scePadOpen failed: %d\n", pad);
+    }
+
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) {
         std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
         return 1;
     }
@@ -91,45 +125,63 @@ int main(int, char**) {
         return 3;
     }
 
-    SDL_GameController* controller = nullptr;
-    if (SDL_NumJoysticks() > 0 && SDL_IsGameController(0))
-        controller = SDL_GameControllerOpen(0);
-
     easyps::Scanner scanner;
     std::vector<easyps::PkgFile> packages = scanner.scan();
     std::size_t selected = 0;
     bool running = true;
     bool showInfo = false;
 
+    unsigned previousButtons = 0;
+    int dpadHoldFrames = 0;
+
     while (running) {
+        // Read DualShock 4 directly through the PS4 Orbis Pad API.
+        OrbisPadData padData;
+        std::memset(&padData, 0, sizeof(padData));
+        if (pad >= 0) {
+            const int readResult = scePadReadState(pad, &padData);
+            if (readResult < 0) {
+                std::fprintf(stderr, "scePadReadState failed: %d\n", readResult);
+            }
+        }
+
+        const unsigned buttons = padData.buttons;
+        const unsigned pressed = buttons & ~previousButtons;
+        previousButtons = buttons;
+
+        int navigationStep = 0;
+        if (pressed & (kPadUp | kPadDown)) {
+            dpadHoldFrames = 0;
+            navigationStep = (pressed & kPadDown) ? 1 : -1;
+        } else if (buttons & (kPadUp | kPadDown)) {
+            ++dpadHoldFrames;
+            if (dpadHoldFrames > 20 && dpadHoldFrames % 3 == 0)
+                navigationStep = (buttons & kPadDown) ? 1 : -1;
+        } else {
+            dpadHoldFrames = 0;
+        }
+
+        if (navigationStep < 0 && selected > 0) --selected;
+        if (navigationStep > 0 && selected + 1 < packages.size()) ++selected;
+
+        if (pressed & kPadCross) showInfo = true;
+        if (pressed & kPadCircle) {
+            if (showInfo) showInfo = false;
+            else running = false;
+        }
+        if (pressed & kPadTriangle) {
+            packages = scanner.scan();
+            selected = 0;
+        }
+        if (pressed & kPadSquare) showInfo = !showInfo;
+        if (pressed & kPadOptions) {
+            packages = scanner.scan();
+            selected = 0;
+        }
+
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
             if (event.type == SDL_QUIT) running = false;
-            if (event.type == SDL_CONTROLLERBUTTONDOWN) {
-                switch (event.cbutton.button) {
-                    case SDL_CONTROLLER_BUTTON_DPAD_UP:
-                        if (selected > 0) --selected;
-                        break;
-                    case SDL_CONTROLLER_BUTTON_DPAD_DOWN:
-                        if (selected + 1 < packages.size()) ++selected;
-                        break;
-                    case SDL_CONTROLLER_BUTTON_A:
-                        showInfo = true;
-                        break;
-                    case SDL_CONTROLLER_BUTTON_B:
-                        if (showInfo) showInfo = false;
-                        else running = false;
-                        break;
-                    case SDL_CONTROLLER_BUTTON_Y:
-                        packages = scanner.scan();
-                        selected = 0;
-                        break;
-                    case SDL_CONTROLLER_BUTTON_X:
-                        showInfo = !showInfo;
-                        break;
-                    default: break;
-                }
-            }
             if (event.type == SDL_KEYDOWN) {
                 switch (event.key.keysym.sym) {
                     case SDLK_UP: if (selected > 0) --selected; break;
@@ -197,9 +249,8 @@ int main(int, char**) {
         SDL_Delay(1000 / 60);
     }
 
-    if (controller) SDL_GameControllerClose(controller);
-    SDL_DestroyRenderer(renderer);
-    SDL_DestroyWindow(window);
+    if (renderer) SDL_DestroyRenderer(renderer);
+    if (window) SDL_DestroyWindow(window);
     SDL_Quit();
     return 0;
 }
