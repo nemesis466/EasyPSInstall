@@ -56,7 +56,10 @@ jobs:
           test -x "$SDK_PATH/bin/linux/PkgTool.Core"
 
       - name: Generate application icon
-        run: python3 scripts/make_icon.py sce_sys/icon0.png
+        run: |
+          mkdir -p sce_sys
+          python3 scripts/make_icon.py sce_sys/icon0.png
+          file sce_sys/icon0.png
 
       - name: Build EBOOT and PKG
         run: |
