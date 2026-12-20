@@ -19,7 +19,8 @@ for y in range(SIZE):
         r, g, b = int(8 + 9 * glow), int(17 + 25 * glow), int(32 + 48 * glow)
         if 110 <= x <= 401 and 110 <= y <= 401:
             edge = min(x - 110, 401 - x, y - 110, 401 - y)
-            if edge < 8: r, g, b = 45, 139, 255
+            if edge < 8:
+                r, g, b = 45, 139, 255
         if 190 <= x <= 322 and 180 <= y <= 330:
             if x < 204 or x > 308 or y < 194 or y > 316:
                 r, g, b = 88, 169, 255
@@ -28,7 +29,7 @@ for y in range(SIZE):
         row.extend((r, g, b, 255))
     rows.append(bytes(row))
 
-png = b"\\x89PNG\\r\\n\\x1a\\n"
+png = bytes([137, 80, 78, 71, 13, 10, 26, 10])
 png += chunk(b"IHDR", struct.pack(">IIBBBBB", SIZE, SIZE, 8, 6, 0, 0, 0))
 png += chunk(b"IDAT", zlib.compress(b"".join(rows), 9))
 png += chunk(b"IEND", b"")
