@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: easypsinstall-build-\${{ github.ref }}
+  group: easypsinstall-build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -36,18 +36,18 @@ jobs:
 
       - name: Download OpenOrbis Toolchain
         run: |
-          curl --fail --location --retry 3 "https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/\${OO_VERSION}/\${OO_ARCHIVE}" --output "\${OO_ARCHIVE}"
-          echo "\${OO_SHA256}  \${OO_ARCHIVE}" | sha256sum --check
-          mkdir -p "\${GITHUB_WORKSPACE}/toolchain"
-          tar -xzf "\${OO_ARCHIVE}" -C "\${GITHUB_WORKSPACE}/toolchain"
+          curl --fail --location --retry 3 "https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/${OO_VERSION}/${OO_ARCHIVE}" --output "${OO_ARCHIVE}"
+          echo "${OO_SHA256}  ${OO_ARCHIVE}" | sha256sum --check
+          mkdir -p "${GITHUB_WORKSPACE}/toolchain"
+          tar -xzf "${OO_ARCHIVE}" -C "${GITHUB_WORKSPACE}/toolchain"
 
       - name: Configure OpenOrbis environment
         shell: bash
         run: |
-          SDK_PATH="$(find "\${GITHUB_WORKSPACE}/toolchain" -type f -name link.x -printf '%h\\n' | head -1)"
+          SDK_PATH="$(find "${GITHUB_WORKSPACE}/toolchain" -type f -name link.x -printf '%h\n' | head -1)"
           if [ -z "$SDK_PATH" ]; then
             echo "Could not locate OpenOrbis link.x in downloaded archive"
-            find "\${GITHUB_WORKSPACE}/toolchain" -maxdepth 5 -type f | head -100
+            find "${GITHUB_WORKSPACE}/toolchain" -maxdepth 5 -type f | head -100
             exit 1
           fi
           echo "OO_PS4_TOOLCHAIN=$SDK_PATH" >> "$GITHUB_ENV"
@@ -68,7 +68,7 @@ jobs:
       - name: Upload PS4 package
         uses: actions/upload-artifact@v4
         with:
-          name: EasyPSInstall-\${{ github.sha }}
+          name: EasyPSInstall-${{ github.sha }}
           path: |
             *.pkg
             eboot.bin
