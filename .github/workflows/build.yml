@@ -1,0 +1,78 @@
+name: Build EasyPSInstall
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: easypsinstall-build-\${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      OO_VERSION: v0.5.4
+      OO_ARCHIVE: toolchain-llvm-18.tar.gz
+      OO_SHA256: 3c7cd5bb593ca74fa1c13fd59f3938dc0fc07985167f7275063019e63abe4526
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Install host build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-18 lld-18 make python3 ca-certificates curl libssl3 libicu74
+          clang-18 --version
+          ld.lld-18 --version
+
+      - name: Download OpenOrbis Toolchain
+        run: |
+          curl --fail --location --retry 3 "https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/\${OO_VERSION}/\${OO_ARCHIVE}" --output "\${OO_ARCHIVE}"
+          echo "\${OO_SHA256}  \${OO_ARCHIVE}" | sha256sum --check
+          mkdir -p "\${GITHUB_WORKSPACE}/toolchain"
+          tar -xzf "\${OO_ARCHIVE}" -C "\${GITHUB_WORKSPACE}/toolchain"
+
+      - name: Configure OpenOrbis environment
+        shell: bash
+        run: |
+          SDK_PATH="$(find "\${GITHUB_WORKSPACE}/toolchain" -type f -name link.x -printf '%h\\n' | head -1)"
+          if [ -z "$SDK_PATH" ]; then
+            echo "Could not locate OpenOrbis link.x in downloaded archive"
+            find "\${GITHUB_WORKSPACE}/toolchain" -maxdepth 5 -type f | head -100
+            exit 1
+          fi
+          echo "OO_PS4_TOOLCHAIN=$SDK_PATH" >> "$GITHUB_ENV"
+          test -x "$SDK_PATH/bin/linux/create-fself"
+          test -x "$SDK_PATH/bin/linux/create-gp4"
+          test -x "$SDK_PATH/bin/linux/PkgTool.Core"
+
+      - name: Generate application icon
+        run: python3 scripts/make_icon.py sce_sys/icon0.png
+
+      - name: Build EBOOT and PKG
+        run: |
+          make clean
+          make -j2
+          test -s eboot.bin
+          find . -maxdepth 2 -type f -name '*.pkg' -size +0c -print -quit | grep .
+
+      - name: Upload PS4 package
+        uses: actions/upload-artifact@v4
+        with:
+          name: EasyPSInstall-\${{ github.sha }}
+          path: |
+            *.pkg
+            eboot.bin
+            build/*.elf
+            build/*.oelf
+          if-no-files-found: error
+          retention-days: 14
