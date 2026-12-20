@@ -1,3 +1,4 @@
+#include <time.h>
 #include <SDL.h>
 #include "core/scanner.h"
 
