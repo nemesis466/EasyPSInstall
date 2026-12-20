@@ -54,6 +54,17 @@ jobs:
           test -x "$SDK_PATH/bin/linux/create-fself"
           test -x "$SDK_PATH/bin/linux/create-gp4"
           test -x "$SDK_PATH/bin/linux/PkgTool.Core"
+          SDL_HEADER="$(find "$SDK_PATH" -type f -name SDL.h -print -quit)"
+          if [ -z "$SDL_HEADER" ]; then
+            echo "SDL2 header SDL.h is missing from this OpenOrbis toolchain archive."
+            echo "Searching SDK for SDL-related files:"
+            find "$SDK_PATH" -iname '*sdl*' -print | head -100
+            exit 1
+          fi
+          SDL_INCLUDE_DIR="$(dirname "$SDL_HEADER")"
+          echo "SDL_INCLUDE_DIR=$SDL_INCLUDE_DIR" >> "$GITHUB_ENV"
+          echo "Using SDL2 headers from: $SDL_INCLUDE_DIR"
+          find "$SDK_PATH/lib" -maxdepth 2 -iname '*SDL2*' -print
 
       - name: Generate application icon
         run: |
