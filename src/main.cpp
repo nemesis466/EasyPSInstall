@@ -25,10 +25,28 @@ constexpr int kScreenHeight = 1080;
 
 struct Color { Uint8 r, g, b, a; };
 
+constexpr Color BG       {  8, 13, 24, 255 };
+constexpr Color PANEL    { 16, 25, 42, 255 };
+constexpr Color PANEL2   { 21, 33, 53, 255 };
+constexpr Color LINE     { 39, 57, 82, 255 };
+constexpr Color TEXT     {232, 240, 252, 255 };
+constexpr Color MUTED    {126, 147, 176, 255 };
+constexpr Color CYAN     { 73, 207, 225, 255 };
+constexpr Color BLUE     { 75, 135, 232, 255 };
+constexpr Color GREEN    { 92, 211, 158, 255 };
+constexpr Color RED      {244, 117, 117, 255 };
+constexpr Color AMBER    {245, 190, 105, 255 };
+
 void fill(SDL_Renderer* renderer, int x, int y, int w, int h, Color color) {
     SDL_Rect rect{x, y, w, h};
     SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
     SDL_RenderFillRect(renderer, &rect);
+}
+
+void outline(SDL_Renderer* renderer, int x, int y, int w, int h, Color color) {
+    SDL_Rect rect{x, y, w, h};
+    SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
+    SDL_RenderDrawRect(renderer, &rect);
 }
 
 void drawText(SDL_Renderer* renderer, int x, int y, const std::string& value,
@@ -73,12 +91,21 @@ void drawText(SDL_Renderer* renderer, int x, int y, const std::string& value,
 
 std::string shortName(const std::string& name, std::size_t maxChars) {
     if (name.size() <= maxChars) return name;
+    if (maxChars <= 3) return name.substr(0, maxChars);
     return name.substr(0, maxChars - 3) + "...";
+}
+
+void drawChip(SDL_Renderer* r, int x, int y, const char* key,
+              const char* label, Color accent) {
+    fill(r, x, y, 42, 34, PANEL2);
+    outline(r, x, y, 42, 34, accent);
+    drawText(r, x + 12, y + 10, key, 2, accent);
+    drawText(r, x + 54, y + 10, label, 2, TEXT);
 }
 }
 
 int main(int, char**) {
-    // This initialization and polling sequence mirrors the known-working Epsi app.
+    // Keep the exact controller initialization and polling sequence proven in Epsi.
     sceUserServiceInitialize(NULL);
     int userId = 0;
     sceUserServiceGetInitialUser(&userId);
@@ -120,7 +147,6 @@ int main(int, char**) {
     int hold = 0;
 
     while (running) {
-        // Keep the Epsi read pattern: zero the same OrbisPadData, then poll once.
         OrbisPadData d;
         std::memset(&d, 0, sizeof d);
         if (pad >= 0) scePadReadState(pad, &d);
@@ -172,55 +198,102 @@ int main(int, char**) {
             }
         }
 
-        SDL_SetRenderDrawColor(renderer, 10, 15, 27, 255);
+        // Background and subtle header accent.
+        SDL_SetRenderDrawColor(renderer, BG.r, BG.g, BG.b, BG.a);
         SDL_RenderClear(renderer);
-        fill(renderer, 0, 0, kScreenWidth, 112, {17, 27, 45, 255});
-        drawText(renderer, 64, 42, "EASYPSINSTALL", 5, {235, 242, 255, 255});
-        drawText(renderer, 64, 150, "PKG LIBRARY", 4, {126, 177, 255, 255});
-        drawText(renderer, 64, 205, "USB0 USB1 DATA PKG", 2, {150, 164, 188, 255});
-        fill(renderer, 64, 270, 1130, 2, {49, 65, 91, 255});
+        fill(renderer, 0, 0, kScreenWidth, 8, CYAN);
+        fill(renderer, 0, 8, kScreenWidth, 104, PANEL);
+        fill(renderer, 52, 29, 58, 58, BLUE);
+        outline(renderer, 52, 29, 58, 58, CYAN);
+        drawText(renderer, 66, 52, "E", 5, TEXT);
+        drawText(renderer, 132, 38, "EASYPSINSTALL", 5, TEXT);
+        drawText(renderer, 135, 78, "PLAYSTATION 4 PACKAGE MANAGER", 2, MUTED);
+        fill(renderer, 1510, 42, 14, 14, GREEN);
+        drawText(renderer, 1540, 43, "CONTROLLER READY", 2, GREEN);
+        drawText(renderer, 1740, 43, "V0.1.0", 2, MUTED);
+
+        // Main left library panel.
+        fill(renderer, 52, 145, 1160, 790, PANEL);
+        outline(renderer, 52, 145, 1160, 790, LINE);
+        drawText(renderer, 88, 184, "PKG LIBRARY", 4, CYAN);
+        drawText(renderer, 88, 230, "SCANNED LOCATIONS", 2, MUTED);
+        drawText(renderer, 88, 267, "USB0  /  USB1  /  DATA/PKG", 2, TEXT);
+        fill(renderer, 88, 303, 1088, 2, LINE);
+        drawText(renderer, 90, 328, "PACKAGE", 2, MUTED);
+        drawText(renderer, 1030, 328, "FORMAT", 2, MUTED);
+        drawText(renderer, 1120, 328, "STATUS", 2, MUTED);
+        fill(renderer, 88, 358, 1088, 1, LINE);
 
         if (packages.empty()) {
-            drawText(renderer, 96, 340, "NO PKG FILES FOUND", 4, {220, 228, 242, 255});
-            drawText(renderer, 96, 410, "CONNECT USB OR COPY FILES TO DATA PKG", 2,
-                     {145, 159, 183, 255});
+            fill(renderer, 120, 420, 1024, 360, PANEL2);
+            outline(renderer, 120, 420, 1024, 360, LINE);
+            fill(renderer, 570, 475, 120, 5, CYAN);
+            drawText(renderer, 390, 540, "NO PACKAGE FILES FOUND", 4, TEXT);
+            drawText(renderer, 270, 610, "CONNECT A USB DRIVE OR ADD FILES TO DATA/PKG", 2, MUTED);
+            drawText(renderer, 440, 680, "PRESS TRIANGLE TO SCAN AGAIN", 2, CYAN);
         } else {
             const std::size_t start = selected > 7 ? selected - 7 : 0;
-            const std::size_t end = std::min(packages.size(), start + 10);
-            int y = 310;
-            for (std::size_t i = start; i < end; ++i, y += 66) {
-                if (i == selected) fill(renderer, 64, y - 10, 1128, 54, {34, 69, 119, 255});
-                drawText(renderer, 88, y, shortName(packages[i].name, 43), 3,
-                         i == selected ? Color{255,255,255,255} : Color{188,200,220,255});
-                drawText(renderer, 1040, y + 5, packages[i].validHeader ? "PKG" : "INVALID", 2,
-                         packages[i].validHeader ? Color{112,220,167,255} : Color{255,130,130,255});
+            const std::size_t end = std::min(packages.size(), start + 9);
+            int y = 382;
+            for (std::size_t i = start; i < end; ++i, y += 58) {
+                const bool active = i == selected;
+                if (active) {
+                    fill(renderer, 76, y - 7, 1112, 48, {28, 57, 91, 255});
+                    fill(renderer, 76, y - 7, 5, 48, CYAN);
+                    outline(renderer, 76, y - 7, 1112, 48, {52, 104, 151, 255});
+                }
+                drawText(renderer, 104, y + 6, shortName(packages[i].name, 46), 2,
+                         active ? TEXT : Color{177,192,215,255});
+                drawText(renderer, 1030, y + 6, "PKG", 2, MUTED);
+                drawText(renderer, 1120, y + 6,
+                         packages[i].validHeader ? "VALID" : "CHECK",
+                         2, packages[i].validHeader ? GREEN : RED);
             }
         }
 
-        fill(renderer, 1240, 150, 616, 820, {19, 28, 44, 255});
-        drawText(renderer, 1290, 205, "PACKAGE DETAILS", 3, {126,177,255,255});
+        // Right-side information panel.
+        fill(renderer, 1240, 145, 628, 790, PANEL);
+        outline(renderer, 1240, 145, 628, 790, LINE);
+        drawText(renderer, 1280, 184, "PACKAGE DETAILS", 3, CYAN);
+        fill(renderer, 1280, 230, 548, 2, LINE);
         if (!packages.empty() && selected < packages.size()) {
             const auto& item = packages[selected];
-            drawText(renderer, 1290, 290, shortName(item.name, 28), 2, {238,243,250,255});
-            drawText(renderer, 1290, 350, "SIZE", 2, {130,147,173,255});
-            drawText(renderer, 1290, 385, item.sizeText, 3, {238,243,250,255});
-            drawText(renderer, 1290, 455, "SOURCE", 2, {130,147,173,255});
-            drawText(renderer, 1290, 490, item.source, 3, {238,243,250,255});
-            drawText(renderer, 1290, 560, "HEADER", 2, {130,147,173,255});
-            drawText(renderer, 1290, 595, item.validHeader ? "VALID MAGIC" : "UNKNOWN FORMAT",
-                     2, item.validHeader ? Color{112,220,167,255} : Color{255,130,130,255});
+            drawText(renderer, 1280, 275, "SELECTED FILE", 2, MUTED);
+            drawText(renderer, 1280, 320, shortName(item.name, 42), 3, TEXT);
+            fill(renderer, 1280, 385, 548, 1, LINE);
+            drawText(renderer, 1280, 425, "FILE SIZE", 2, MUTED);
+            drawText(renderer, 1280, 463, item.sizeText, 3, TEXT);
+            drawText(renderer, 1280, 535, "SOURCE", 2, MUTED);
+            drawText(renderer, 1280, 573, shortName(item.source, 42), 2, TEXT);
+            drawText(renderer, 1280, 645, "HEADER CHECK", 2, MUTED);
+            fill(renderer, 1280, 685, 230, 42, item.validHeader ? Color{20,65,57,255} : Color{75,38,43,255});
+            drawText(renderer, 1300, 699, item.validHeader ? "VALID PKG MAGIC" : "UNKNOWN HEADER",
+                     2, item.validHeader ? GREEN : RED);
+            drawText(renderer, 1280, 790, "HEADER CHECK IS NOT A FULL", 2, MUTED);
+            drawText(renderer, 1280, 820, "INSTALLATION OR LICENSE CHECK.", 2, MUTED);
+        } else {
+            drawText(renderer, 1280, 330, "NOTHING SELECTED", 3, MUTED);
+            drawText(renderer, 1280, 390, "PACKAGE DETAILS WILL", 2, MUTED);
+            drawText(renderer, 1280, 420, "APPEAR HERE AFTER SCAN.", 2, MUTED);
         }
 
-        fill(renderer, 64, 980, 1792, 2, {49,65,91,255});
-        drawText(renderer, 64, 1010, "DPAD SELECT   CROSS DETAILS   TRIANGLE RESCAN   CIRCLE EXIT", 2,
-                 {160,174,197,255});
+        // Footer: clear controller hints.
+        fill(renderer, 52, 960, 1816, 2, LINE);
+        drawChip(renderer, 72, 990, "UP", "MOVE", CYAN);
+        drawChip(renderer, 250, 990, "X", "DETAILS", BLUE);
+        drawChip(renderer, 470, 990, "TRI", "RESCAN", GREEN);
+        drawChip(renderer, 700, 990, "O", "BACK / EXIT", RED);
+        drawText(renderer, 1510, 1002, "EASYPSINSTALL  /  HOMEbrew", 2, MUTED);
+
         if (showInfo) {
-            fill(renderer, 420, 390, 1080, 300, {28, 42, 64, 255});
-            drawText(renderer, 490, 445, "INSTALLER IS NOT ENABLED YET", 3,
-                     {255,220,150,255});
-            drawText(renderer, 490, 515, "THIS BUILD SCANS AND VALIDATES PKG HEADERS", 2,
-                     {225,233,245,255});
-            drawText(renderer, 490, 575, "PRESS CIRCLE TO CLOSE", 2, {150,180,220,255});
+            fill(renderer, 0, 0, kScreenWidth, kScreenHeight, {0,0,0,155});
+            fill(renderer, 390, 345, 1140, 390, PANEL2);
+            outline(renderer, 390, 345, 1140, 390, CYAN);
+            fill(renderer, 390, 345, 1140, 7, CYAN);
+            drawText(renderer, 470, 405, "ABOUT EASYPSINSTALL", 4, TEXT);
+            drawText(renderer, 470, 485, "THIS VERSION SCANS PKG FILES AND CHECKS BASIC HEADERS.", 2, MUTED);
+            drawText(renderer, 470, 535, "PACKAGE INSTALLATION IS NOT IMPLEMENTED YET.", 2, AMBER);
+            drawText(renderer, 470, 635, "PRESS CIRCLE TO CLOSE", 2, CYAN);
         }
 
         SDL_RenderPresent(renderer);
