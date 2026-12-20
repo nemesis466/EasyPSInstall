@@ -5,6 +5,8 @@ CONTENT_ID  := IV0000-EASY00001_00-EASYPSINSTALL000
 
 TOOLCHAIN   := $(OO_PS4_TOOLCHAIN)
 INTDIR      := build/obj
+MODULE_DIR  := sce_module
+MODULES     := $(MODULE_DIR)/libc.prx $(MODULE_DIR)/libSceFios2.prx
 
 LIBS        := -lc -lkernel -lc++ -lSceUserService -lSceVideoOut \
                -lSceAudioOut -lScePad -lSceSysmodule -lSceFreeType -lSDL2
@@ -39,6 +41,8 @@ check-toolchain:
 	@test -x "$(PKGTOOL)" || (echo "Missing $(PKGTOOL)"; exit 1)
 	@test -x "$(CREATE_FSELF)" || (echo "Missing $(CREATE_FSELF)"; exit 1)
 	@test -x "$(CREATE_GP4)" || (echo "Missing $(CREATE_GP4)"; exit 1)
+	@test -s "$(TOOLCHAIN)/bin/data/modules/libc.prx" || (echo "Missing OpenOrbis runtime module: libc.prx"; exit 1)
+	@test -s "$(TOOLCHAIN)/bin/data/modules/libSceFios2.prx" || (echo "Missing OpenOrbis runtime module: libSceFios2.prx"; exit 1)
 
 $(INTDIR):
 	mkdir -p $@
@@ -55,6 +59,10 @@ build:
 
 eboot.bin: build/EasyPSInstall.elf check-toolchain
 	$(CREATE_FSELF) -in=$< -out=build/EasyPSInstall.oelf --eboot "$@" --paid 0x3800000000000011
+
+$(MODULE_DIR)/%.prx: $(TOOLCHAIN)/bin/data/modules/%.prx
+	mkdir -p $(MODULE_DIR)
+	cp "$<" "$@"
 
 sce_sys/param.sfo: Makefile check-toolchain
 	mkdir -p sce_sys
@@ -74,7 +82,7 @@ sce_sys/icon0.png: scripts/make_icon.py
 	mkdir -p sce_sys
 	python3 scripts/make_icon.py $@
 
-pkg.gp4: eboot.bin sce_sys/param.sfo sce_sys/icon0.png
+pkg.gp4: eboot.bin sce_sys/param.sfo sce_sys/icon0.png $(MODULES)
 	$(CREATE_GP4) -out $@ --content-id=$(CONTENT_ID) --files "$^"
 
 $(PKG): pkg.gp4 check-toolchain
