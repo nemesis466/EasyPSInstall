@@ -71,14 +71,26 @@ jobs:
           SDL_HEADER="$(find "$SDK_PATH" -type f -name SDL.h -print -quit)"
           if [ -z "$SDL_HEADER" ]; then
             echo "SDL2 header SDL.h is missing from this OpenOrbis toolchain archive."
-            echo "Searching SDK for SDL-related files:"
             find "$SDK_PATH" -iname '*sdl*' -print | head -100
             exit 1
           fi
           SDL_INCLUDE_DIR="$(dirname "$SDL_HEADER")"
           echo "SDL_INCLUDE_DIR=$SDL_INCLUDE_DIR" >> "$GITHUB_ENV"
           echo "Using SDL2 headers from: $SDL_INCLUDE_DIR"
-          find "$SDK_PATH/lib" -maxdepth 2 -iname '*SDL2*' -print
+
+          # The v0.5.4 archive layout differs between SDK distributions.
+          # Locate the two runtime PRXs instead of assuming a fixed directory.
+          LIBC_MODULE="$(find "${GITHUB_WORKSPACE}/toolchain" -type f -name libc.prx -print -quit)"
+          FIOS_MODULE="$(find "${GITHUB_WORKSPACE}/toolchain" -type f -name libSceFios2.prx -print -quit)"
+          if [ -z "$LIBC_MODULE" ] || [ -z "$FIOS_MODULE" ]; then
+            echo "Required OpenOrbis runtime modules were not found in the downloaded toolchain."
+            find "${GITHUB_WORKSPACE}/toolchain" -type f \( -name libc.prx -o -name libSceFios2.prx \) -print
+            exit 1
+          fi
+          mkdir -p "${GITHUB_WORKSPACE}/sce_module"
+          cp "$LIBC_MODULE" "${GITHUB_WORKSPACE}/sce_module/libc.prx"
+          cp "$FIOS_MODULE" "${GITHUB_WORKSPACE}/sce_module/libSceFios2.prx"
+          ls -l "${GITHUB_WORKSPACE}/sce_module"
 
       - name: Generate application icon
         run: |
