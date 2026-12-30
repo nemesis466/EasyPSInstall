@@ -17,6 +17,7 @@ bool hasPkgExtension(const std::string& name) {
         [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return ext == ".pkg";
 }
+
 std::string humanSize(unsigned long long bytes) {
     static const char* units[] = {"B", "KB", "MB", "GB", "TB"};
     double value = static_cast<double>(bytes);
@@ -26,18 +27,30 @@ std::string humanSize(unsigned long long bytes) {
     std::snprintf(buffer, sizeof(buffer), "%.1f %s", value, units[unit]);
     return buffer;
 }
+
 void scanDirectory(const std::string& directory, const std::string& source,
                    std::vector<PkgFile>& output) {
     DIR* dir = ::opendir(directory.c_str());
     if (!dir) return;
+
     while (dirent* entry = ::readdir(dir)) {
         if (entry->d_name[0] == '.') continue;
+
         const std::string name(entry->d_name);
-        if (!hasPkgExtension(name)) continue;
         const std::string path = directory + "/" + name;
+
         struct stat st {};
-        if (::stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode) || st.st_size < 0)
+        if (::stat(path.c_str(), &st) != 0) continue;
+
+        if (S_ISDIR(st.st_mode)) {
+            scanDirectory(path, source, output);
             continue;
+        }
+
+        if (!S_ISREG(st.st_mode)) continue;
+        if (!hasPkgExtension(name)) continue;
+        if (st.st_size < 0) continue;
+
         PkgFile item;
         item.path = path;
         item.name = name;
@@ -47,9 +60,11 @@ void scanDirectory(const std::string& directory, const std::string& source,
         item.validHeader = readPkgHeader(path).validMagic;
         output.push_back(item);
     }
+
     ::closedir(dir);
 }
 }
+
 std::vector<PkgFile> Scanner::scan() const {
     std::vector<PkgFile> result;
     scanDirectory("/mnt/usb0", "USB0", result);
