@@ -69,6 +69,10 @@ std::vector<PkgFile> Scanner::scan() const {
     std::vector<PkgFile> result;
     scanDirectory("/mnt/usb0", "USB0", result);
     scanDirectory("/mnt/usb1", "USB1", result);
+    scanDirectory("/mnt/usb2", "USB2", result);
+    scanDirectory("/mnt/usb3", "USB3", result);
+    scanDirectory("/mnt/ext0", "EXT0", result);
+    scanDirectory("/mnt/ext1", "EXT1", result);
     scanDirectory("/data/pkg", "HDD", result);
     std::sort(result.begin(), result.end(),
         [](const PkgFile& a, const PkgFile& b) { return a.name < b.name; });
