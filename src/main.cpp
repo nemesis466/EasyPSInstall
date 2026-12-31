@@ -14,6 +14,7 @@
 namespace {
 constexpr int kScreenWidth = 1920;
 constexpr int kScreenHeight = 1080;
+constexpr int kVisibleRows = 9;
 
 #define PAD_OPTIONS  0x0008
 #define PAD_UP       0x0010
@@ -95,6 +96,12 @@ std::string shortName(const std::string& name, std::size_t maxChars) {
     return name.substr(0, maxChars - 3) + "...";
 }
 
+std::string toUpper(std::string s) {
+    std::transform(s.begin(), s.end(), s.begin(),
+        [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+    return s;
+}
+
 void drawChip(SDL_Renderer* r, int x, int y, const char* key,
               const char* label, Color accent) {
     fill(r, x, y, 42, 34, PANEL2);
@@ -105,7 +112,6 @@ void drawChip(SDL_Renderer* r, int x, int y, const char* key,
 }
 
 int main(int, char**) {
-    // Keep the exact controller initialization and polling sequence proven in Epsi.
     sceUserServiceInitialize(NULL);
     int userId = 0;
     sceUserServiceGetInitialUser(&userId);
@@ -140,6 +146,7 @@ int main(int, char**) {
     easyps::Scanner scanner;
     std::vector<easyps::PkgFile> packages = scanner.scan();
     std::size_t selected = 0;
+    std::size_t scrollTop = 0;
     bool running = true;
     bool showInfo = false;
 
@@ -176,11 +183,13 @@ int main(int, char**) {
         if (pressed & PAD_TRIANGLE) {
             packages = scanner.scan();
             selected = 0;
+            scrollTop = 0;
         }
         if (pressed & PAD_SQUARE) showInfo = !showInfo;
         if (pressed & PAD_OPTIONS) {
             packages = scanner.scan();
             selected = 0;
+            scrollTop = 0;
         }
 
         SDL_Event event;
@@ -190,13 +199,18 @@ int main(int, char**) {
                 switch (event.key.keysym.sym) {
                     case SDLK_UP: if (selected > 0) --selected; break;
                     case SDLK_DOWN: if (selected + 1 < packages.size()) ++selected; break;
-                    case SDLK_r: packages = scanner.scan(); selected = 0; break;
+                    case SDLK_r: packages = scanner.scan(); selected = 0; scrollTop = 0; break;
                     case SDLK_ESCAPE: running = false; break;
                     case SDLK_RETURN: showInfo = true; break;
                     default: break;
                 }
             }
         }
+
+        // --- Корректный оконный скролл ---
+        if (selected < scrollTop) scrollTop = selected;
+        if (selected >= scrollTop + kVisibleRows)
+            scrollTop = selected - kVisibleRows + 1;
 
         // Background and subtle header accent.
         SDL_SetRenderDrawColor(renderer, BG.r, BG.g, BG.b, BG.a);
@@ -218,6 +232,18 @@ int main(int, char**) {
         drawText(renderer, 88, 184, "PKG LIBRARY", 4, CYAN);
         drawText(renderer, 88, 230, "SCANNED LOCATIONS", 2, MUTED);
         drawText(renderer, 88, 267, "USB0  /  USB1  /  DATA/PKG", 2, TEXT);
+
+        // Счётчик N / M
+        if (!packages.empty()) {
+            char counter[64];
+            std::snprintf(counter, sizeof(counter), "%u / %u",
+                          static_cast<unsigned>(selected + 1),
+                          static_cast<unsigned>(packages.size()));
+            drawText(renderer, 1120, 184, counter, 2, CYAN);
+        } else {
+            drawText(renderer, 1120, 184, "0 / 0", 2, MUTED);
+        }
+
         fill(renderer, 88, 303, 1088, 2, LINE);
         drawText(renderer, 90, 328, "PACKAGE", 2, MUTED);
         drawText(renderer, 1030, 328, "FORMAT", 2, MUTED);
@@ -232,10 +258,9 @@ int main(int, char**) {
             drawText(renderer, 270, 610, "CONNECT A USB DRIVE OR ADD FILES TO DATA/PKG", 2, MUTED);
             drawText(renderer, 440, 680, "PRESS TRIANGLE TO SCAN AGAIN", 2, CYAN);
         } else {
-            const std::size_t start = selected > 7 ? selected - 7 : 0;
-            const std::size_t end = std::min(packages.size(), start + 9);
+            const std::size_t end = std::min(packages.size(), scrollTop + kVisibleRows);
             int y = 382;
-            for (std::size_t i = start; i < end; ++i, y += 58) {
+            for (std::size_t i = scrollTop; i < end; ++i, y += 58) {
                 const bool active = i == selected;
                 if (active) {
                     fill(renderer, 76, y - 7, 1112, 48, {28, 57, 91, 255});
@@ -248,6 +273,23 @@ int main(int, char**) {
                 drawText(renderer, 1120, y + 6,
                          packages[i].validHeader ? "VALID" : "CHECK",
                          2, packages[i].validHeader ? GREEN : RED);
+            }
+
+            // Индикатор прокрутки (тонкая полоса справа от списка)
+            if (packages.size() > kVisibleRows) {
+                const int trackX = 1190;
+                const int trackY = 382;
+                const int trackH = kVisibleRows * 58 - 10;
+                fill(renderer, trackX, trackY, 4, trackH, LINE);
+                const float ratio = static_cast<float>(kVisibleRows) /
+                                    static_cast<float>(packages.size());
+                const int thumbH = std::max(20, static_cast<int>(trackH * ratio));
+                const int maxScroll = static_cast<int>(packages.size() - kVisibleRows);
+                const int thumbY = trackY + (maxScroll > 0
+                    ? static_cast<int>((trackH - thumbH) *
+                        (static_cast<float>(scrollTop) / maxScroll))
+                    : 0);
+                fill(renderer, trackX, thumbY, 4, thumbH, CYAN);
             }
         }
 
@@ -283,7 +325,7 @@ int main(int, char**) {
         drawChip(renderer, 250, 990, "X", "DETAILS", BLUE);
         drawChip(renderer, 470, 990, "TRI", "RESCAN", GREEN);
         drawChip(renderer, 700, 990, "O", "BACK / EXIT", RED);
-        drawText(renderer, 1510, 1002, "EASYPSINSTALL  /  HOMEbrew", 2, MUTED);
+        drawText(renderer, 1510, 1002, "EASYPSINSTALL  /  HOMEBREW", 2, MUTED);
 
         if (showInfo) {
             fill(renderer, 0, 0, kScreenWidth, kScreenHeight, {0,0,0,155});
