@@ -38,6 +38,41 @@ constexpr Color GREEN    { 92, 211, 158, 255 };
 constexpr Color RED      {244, 117, 117, 255 };
 constexpr Color AMBER    {245, 190, 105, 255 };
 
+enum class SortMode { Name, Size, Source };
+
+const char* sortModeLabel(SortMode mode) {
+    switch (mode) {
+        case SortMode::Name:   return "SORT: NAME";
+        case SortMode::Size:   return "SORT: SIZE";
+        case SortMode::Source: return "SORT: SOURCE";
+    }
+    return "SORT: NAME";
+}
+
+void sortPackages(std::vector<easyps::PkgFile>& packages, SortMode mode) {
+    switch (mode) {
+        case SortMode::Name:
+            std::sort(packages.begin(), packages.end(),
+                [](const easyps::PkgFile& a, const easyps::PkgFile& b) {
+                    return a.name < b.name;
+                });
+            break;
+        case SortMode::Size:
+            std::sort(packages.begin(), packages.end(),
+                [](const easyps::PkgFile& a, const easyps::PkgFile& b) {
+                    return a.sizeBytes > b.sizeBytes; // сначала большие
+                });
+            break;
+        case SortMode::Source:
+            std::sort(packages.begin(), packages.end(),
+                [](const easyps::PkgFile& a, const easyps::PkgFile& b) {
+                    if (a.source != b.source) return a.source < b.source;
+                    return a.name < b.name;
+                });
+            break;
+    }
+}
+
 void fill(SDL_Renderer* renderer, int x, int y, int w, int h, Color color) {
     SDL_Rect rect{x, y, w, h};
     SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
@@ -145,6 +180,9 @@ int main(int, char**) {
 
     easyps::Scanner scanner;
     std::vector<easyps::PkgFile> packages = scanner.scan();
+    SortMode sortMode = SortMode::Name;
+    sortPackages(packages, sortMode);
+
     std::size_t selected = 0;
     std::size_t scrollTop = 0;
     bool running = true;
@@ -182,12 +220,22 @@ int main(int, char**) {
         }
         if (pressed & PAD_TRIANGLE) {
             packages = scanner.scan();
+            sortPackages(packages, sortMode);
             selected = 0;
             scrollTop = 0;
         }
-        if (pressed & PAD_SQUARE) showInfo = !showInfo;
+        if (pressed & PAD_SQUARE) {
+            // Переключение сортировки
+            if (sortMode == SortMode::Name) sortMode = SortMode::Size;
+            else if (sortMode == SortMode::Size) sortMode = SortMode::Source;
+            else sortMode = SortMode::Name;
+            sortPackages(packages, sortMode);
+            selected = 0;
+            scrollTop = 0;
+        }
         if (pressed & PAD_OPTIONS) {
             packages = scanner.scan();
+            sortPackages(packages, sortMode);
             selected = 0;
             scrollTop = 0;
         }
@@ -199,7 +247,7 @@ int main(int, char**) {
                 switch (event.key.keysym.sym) {
                     case SDLK_UP: if (selected > 0) --selected; break;
                     case SDLK_DOWN: if (selected + 1 < packages.size()) ++selected; break;
-                    case SDLK_r: packages = scanner.scan(); selected = 0; scrollTop = 0; break;
+                    case SDLK_r: packages = scanner.scan(); sortPackages(packages, sortMode); selected = 0; scrollTop = 0; break;
                     case SDLK_ESCAPE: running = false; break;
                     case SDLK_RETURN: showInfo = true; break;
                     default: break;
@@ -232,6 +280,9 @@ int main(int, char**) {
         drawText(renderer, 88, 184, "PKG LIBRARY", 4, CYAN);
         drawText(renderer, 88, 230, "SCANNED LOCATIONS", 2, MUTED);
         drawText(renderer, 88, 267, "USB0  /  USB1  /  DATA/PKG", 2, TEXT);
+
+        // Режим сортировки
+        drawText(renderer, 720, 184, sortModeLabel(sortMode), 2, AMBER);
 
         // Счётчик N / M
         if (!packages.empty()) {
@@ -307,12 +358,14 @@ int main(int, char**) {
             drawText(renderer, 1280, 463, item.sizeText, 3, TEXT);
             drawText(renderer, 1280, 535, "SOURCE", 2, MUTED);
             drawText(renderer, 1280, 573, shortName(item.source, 42), 2, TEXT);
-            drawText(renderer, 1280, 645, "HEADER CHECK", 2, MUTED);
-            fill(renderer, 1280, 685, 230, 42, item.validHeader ? Color{20,65,57,255} : Color{75,38,43,255});
-            drawText(renderer, 1300, 699, item.validHeader ? "VALID PKG MAGIC" : "UNKNOWN HEADER",
+            drawText(renderer, 1280, 605, "PATH", 2, MUTED);
+            drawText(renderer, 1280, 637, shortName(item.path, 40), 2, TEXT);
+            drawText(renderer, 1280, 700, "HEADER CHECK", 2, MUTED);
+            fill(renderer, 1280, 735, 230, 42, item.validHeader ? Color{20,65,57,255} : Color{75,38,43,255});
+            drawText(renderer, 1300, 749, item.validHeader ? "VALID PKG MAGIC" : "UNKNOWN HEADER",
                      2, item.validHeader ? GREEN : RED);
-            drawText(renderer, 1280, 790, "HEADER CHECK IS NOT A FULL", 2, MUTED);
-            drawText(renderer, 1280, 820, "INSTALLATION OR LICENSE CHECK.", 2, MUTED);
+            drawText(renderer, 1280, 830, "HEADER CHECK IS NOT A FULL", 2, MUTED);
+            drawText(renderer, 1280, 860, "INSTALLATION OR LICENSE CHECK.", 2, MUTED);
         } else {
             drawText(renderer, 1280, 330, "NOTHING SELECTED", 3, MUTED);
             drawText(renderer, 1280, 390, "PACKAGE DETAILS WILL", 2, MUTED);
@@ -324,7 +377,8 @@ int main(int, char**) {
         drawChip(renderer, 72, 990, "UP", "MOVE", CYAN);
         drawChip(renderer, 250, 990, "X", "DETAILS", BLUE);
         drawChip(renderer, 470, 990, "TRI", "RESCAN", GREEN);
-        drawChip(renderer, 700, 990, "O", "BACK / EXIT", RED);
+        drawChip(renderer, 700, 990, "SQ", "SORT", AMBER);
+        drawChip(renderer, 930, 990, "O", "BACK / EXIT", RED);
         drawText(renderer, 1510, 1002, "EASYPSINSTALL  /  HOMEBREW", 2, MUTED);
 
         if (showInfo) {
